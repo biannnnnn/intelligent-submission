@@ -1,0 +1,39 @@
+<svg viewBox="0 0 1440 480" fill="none" xmlns="http://www.w3.org/2000/svg">
+ <defs>
+  <linearGradient id="cloud" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".96"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  <linearGradient id="wing" x1=".04" y1=".35" x2="1" y2=".45"><stop stop-color="#93c6ff"/><stop offset="1" stop-color="#3a78ff"/></linearGradient>
+  <linearGradient id="lower" x1=".25" y1="1" x2=".91" y2=".1"><stop stop-color="#4e8aff"/><stop offset="1" stop-color="#9fd5ff"/></linearGradient>
+  <linearGradient id="inside" x2="1" y2=".4"><stop stop-color="#315fe5"/><stop offset="1" stop-color="#69a4ff"/></linearGradient>
+  <path id="star" d="M0 -10Q1 -2 9 0Q1 1 0 10Q-1 2-9 0Q-1 -1 0 -10" fill="#79acff"/>
+  <path id="plane" d="M0 31L156 0 61 55z" fill="url(#lower)"/>
+  <g id="jet">
+   <use href="#plane"/>
+   <path d="M61 55L156 0 63 92z" fill="url(#inside)"/>
+   <path d="M63 92L79 63 101 67z" fill="#224fd2"/>
+   <path d="M75 60L156 0 124 91z" fill="url(#wing)"/>
+   <path d="M0 31L156 0 61 55M75 60L156 0" stroke="#fff" stroke-opacity=".8"/>
+  </g>
+  <path id="puff" d="M0 76C18 46 58 41 80 46C96 3 161 -18 196 26C222 12 258 24 271 54Q307 45 346 76V142H0Z" fill="url(#cloud)"/>
+ </defs>
+ <use href="#puff" transform="translate(-128 112) scale(1.37)"/>
+ <use href="#puff" transform="translate(137 168) scale(.77)" opacity=".85"/>
+ <use href="#puff" transform="translate(1154 131) scale(1.26)" opacity=".94"/>
+ <use href="#puff" transform="translate(989 145) scale(.65)" opacity=".72"/>
+ <use href="#puff" transform="translate(-250 248) scale(1.9)" opacity=".67"/>
+ <use href="#puff" transform="translate(1130 268) scale(1.7)" opacity=".73"/>
+ <g stroke="#78a9ff" stroke-dasharray="6 7" stroke-width="1.65" stroke-linecap="round">
+  <path opacity=".85" d="M-12 287C186 280 240 148 178 146C112 144 168 247 304 113"/>
+  <path d="M895 250C1058 266 1130 160 1091 144C1040 121 1031 237 1165 130"/>
+ </g>
+ <use href="#jet" transform="translate(1145 61) rotate(-9 75 45) scale(1.07)"/>
+ <use href="#jet" transform="translate(292 82) rotate(-8) scale(.45)" opacity=".68"/>
+ <g opacity=".9">
+  <use href="#star" x="1033" y="80"/>
+  <use href="#star" x="396" y="163"/>
+  <use href="#star" transform="translate(380 148) scale(.55)"/>
+  <use href="#star" transform="translate(247 52) scale(.58)"/>
+  <use href="#star" transform="translate(1331 125) scale(.8)"/>
+  <circle cx="1308" cy="155" r="3" fill="#a7c6ff"/>
+  <circle cx="136" cy="99" r="3" fill="#a7c6ff"/>
+ </g>
+</svg>

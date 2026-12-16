@@ -1,0 +1,11 @@
+{
+  "name": "journal-match",
+  "private": true,
+  "workspaces": ["packages/intelligent-submission"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "npm run dev --workspace packages/intelligent-submission",
+    "build": "npm run build --workspace packages/intelligent-submission",
+    "start": "npm start --workspace packages/intelligent-submission"
+  }
+}
