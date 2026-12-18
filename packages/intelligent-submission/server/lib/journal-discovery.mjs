@@ -44,21 +44,22 @@ export function buildCatalogLookup() {
 
 export function enrichDiscoveredJournal(source, lookup = buildCatalogLookup()) {
   const named = lookup.get(normalizeName(source.name));
-  const matched = lookup.get(`id:${source.catalogId}`) || lookup.get(`issn:${source.issn}`) || (named?.issn && named.issn !== source.issn ? null : named) || null;
+  const conference = source.type === 'conference';
+  const matched = conference ? null : lookup.get(`id:${source.catalogId}`) || lookup.get(`issn:${source.issn}`) || (named?.issn && named.issn !== source.issn ? null : named) || null;
   const languageVerified = Boolean(matched?.language && (source.catalogId === matched.id || (matched.issn && matched.issn === source.issn) || source.name === matched.name || source.countryCode === 'CN'));
   const language = languageVerified ? (matched.language === '中文' ? 'zh' : 'en') : null;
-  const publisher = source.hostOrganization || matched?.publisher || '未标注';
+  const publisher = matched?.publisher || (source.hostOrganization?.startsWith('https://') ? null : source.hostOrganization) || '未标注';
   const isOa = source.isOa;
   const access = isOa === true
     ? '开放获取'
-    : isOa === false
+    : isOa === false && !conference
       ? '混合模式'
       : (matched?.access || '未标注');
-  const profile = matched?.profile || (
-    source.subjects.length
+  const profile = conference
+    ? `${source.subjects.length ? '主要研究方向包括' + source.subjects.slice(0, 4).join('、') + '。' : ''}请在会议官网核对本届征稿范围、投稿语言和截止日期。`
+    : matched?.profile || (source.subjects.length
       ? `基于 OpenAlex 主题标注的期刊画像，主要覆盖 ${source.subjects.slice(0, 4).join('、')} 等方向。具体征稿范围请以期刊官网为准。`
-      : '期刊范围待从官方渠道确认，投稿前请核对期刊官网。'
-  );
+      : '期刊范围待从官方渠道确认，投稿前请核对期刊官网。');
   const evidencePreferences = matched?.evidencePreferences?.length
     ? matched.evidencePreferences
     : ['充分实验验证', '清晰技术贡献', '可复现材料'];
@@ -66,10 +67,12 @@ export function enrichDiscoveredJournal(source, lookup = buildCatalogLookup()) {
   return {
     id: `openalex-${source.id}`,
     openAlexId: source.id,
+    type: source.type || 'journal',
+    metadataLanguage: source.metadataLanguage,
     name: language === 'zh' ? matched.name : source.name,
     englishName: matched?.englishName || null,
     language,
-    languageEvidence: language ? { basis: 'catalog', label: `期刊语种：${matched.language}（目录核验）`, url: matched.sourceUrl } : { basis: 'metadata', label: source.metadataLanguage === 'en' ? '已检索到英文论文元数据；投稿语种待核实' : '投稿语种待核实', url: source.openAlexUrl },
+    languageEvidence: language ? { basis: 'catalog', label: `期刊语种：${matched.language}（目录核验）`, url: matched.sourceUrl } : { basis: 'metadata', label: conference && source.metadataLanguage === 'zh' ? '已检索到中文论文元数据，投稿语种待核实' : source.metadataLanguage === 'en' ? '已检索到英文论文元数据；投稿语种待核实' : '投稿语种待核实', url: source.openAlexUrl },
     publisher,
     access,
     fields: matched?.fields || source.subjects.slice(0, 5),
@@ -93,7 +96,7 @@ export function enrichDiscoveredJournal(source, lookup = buildCatalogLookup()) {
       ...(source.evidencePaperCount ? [`由 ${source.evidencePaperCount} 篇相似论文支持`] : []),
       ...(source.evidenceQueryCount ? [`命中 ${source.evidenceQueryCount} 组检索主题`] : []),
       ...(source.subjects.length ? [`OpenAlex 主题：${source.subjects.slice(0, 3).join('、')}`] : []),
-      ...(source.hIndex !== null ? [`期刊 h-index ${source.hIndex}`] : []),
+      ...(source.hIndex !== null ? [`${conference ? '会议' : '期刊'} h-index ${source.hIndex}`] : []),
     ],
     source: {
       label: matched ? 'OpenAlex 检索（已反查官方期刊目录）' : 'OpenAlex 检索',

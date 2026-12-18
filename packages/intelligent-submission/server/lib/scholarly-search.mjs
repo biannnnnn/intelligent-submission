@@ -83,6 +83,7 @@ async function openAlexRequest(pathname, params, options = {}) {
 export async function resolveJournalSource(journal, options = {}) {
   const payload = await openAlexRequest('/sources', {
     search: journal.englishName || journal.name,
+    filter: `type:${journal.type || 'journal'}`,
     per_page: 8,
     select: 'id,display_name,issn_l,issn,type,summary_stats,works_count,cited_by_count',
   }, options);
@@ -94,6 +95,7 @@ export async function resolveJournalSource(journal, options = {}) {
   return {
     id: openAlexId(source.id),
     openAlexUrl: source.id,
+    type: source.type,
     name: source.display_name,
     issn: source.issn_l || source.issn?.[0] || null,
     worksCount: source.works_count || 0,
@@ -118,10 +120,18 @@ export async function resolveCatalogSource(journal, options = {}) {
   return { ...normalizeSource(matches[0]), catalogId: journal.id };
 }
 
+// OpenAlex also indexes some conference proceedings as articles.
+function workTypes(type) {
+  return type === 'conference' ? ['conference-paper', 'article'] : ['article'];
+}
+
 export async function findRecentSimilarPapers(journal, keywords, options = {}) {
   const limit = Math.max(1, Math.min(Number(options.limit) || 3, 250));
   const source = options.source || await resolveJournalSource(journal, options);
   if (!source) return { source: null, items: [], queries: [], errors: [] };
+  const type = journal.type || source.type || 'journal';
+  const types = workTypes(type);
+  const language = options.targetLanguage === 'en' || (type === 'conference' && options.targetLanguage === 'zh') ? options.targetLanguage : null;
   const years = Math.max(1, Math.min(Number(options.recentYears) || 3, 8));
   const startYear = new Date().getUTCFullYear() - years;
   const queries = [...new Set([
@@ -136,10 +146,10 @@ export async function findRecentSimilarPapers(journal, keywords, options = {}) {
     try {
       const payload = await openAlexRequest('/works', {
         search: query,
-        filter: `primary_location.source.id:${source.id},from_publication_date:${startYear}-01-01,type:article,is_retracted:false${options.targetLanguage === 'en' ? ',language:en' : ''}`,
+        filter: `primary_location.source.id:${source.id},from_publication_date:${startYear}-01-01,type:${types.join('|')},is_retracted:false${language ? `,language:${language}` : ''}`,
         sort: 'relevance_score:desc',
         per_page: Math.min(100, Math.max(limit, 10)),
-        select: 'id,doi,display_name,publication_date,publication_year,authorships,primary_location,open_access,cited_by_count,abstract_inverted_index,relevance_score,language',
+        select: 'id,type,doi,ids,display_name,publication_date,publication_year,authorships,primary_location,open_access,cited_by_count,abstract_inverted_index,relevance_score,language',
       }, options);
       return { query, works: payload.results || [] };
     } catch (error) {
@@ -152,7 +162,11 @@ export async function findRecentSimilarPapers(journal, keywords, options = {}) {
   for (const { query, works } of responses) {
     works.forEach((work, rank) => {
       if (!work.display_name || !work.publication_year) return;
-      if (options.targetLanguage === 'en' && work.language !== 'en') return;
+      if (language && work.language !== language) return;
+      if (work.type && !types.includes(work.type)) return;
+      const venue = work.primary_location?.source;
+      if (venue?.id && openAlexId(venue.id) !== openAlexId(source.id)) return;
+      if (venue?.type && venue.type !== type) return;
       const id = openAlexId(work.id);
       const current = evidence.get(id) || {
         work,
@@ -185,6 +199,7 @@ export async function findRecentSimilarPapers(journal, keywords, options = {}) {
       year: work.publication_year,
       authors: (work.authorships || []).slice(0, 6).map((item) => item.author?.display_name).filter(Boolean),
       doi: work.doi || null,
+      pmid: String(work.ids?.pmid || '').match(/(?:^|\/)(\d{1,10})\/?$/)?.[1] || null,
       url: work.doi || work.primary_location?.landing_page_url || work.id,
       citedByCount: work.cited_by_count || 0,
       retrievalScore: Number.isFinite(bestRelevance)
@@ -201,6 +216,7 @@ function normalizeSource(source) {
   return {
     id: openAlexId(source.id),
     openAlexUrl: source.id,
+    type: source.type,
     name: source.display_name,
     issn: source.issn_l || null,
     hostOrganization: source.host_organization || null,
@@ -228,7 +244,7 @@ export async function searchJournalSources(query, options = {}) {
     filter: `type:journal,works_count:>${minWorksCount}`,
     per_page: Math.min(100, Math.max(limit * 2, 10)),
     sort: 'relevance_score:desc',
-    select: 'id,display_name,issn_l,host_organization,works_count,cited_by_count,summary_stats,relevance_score,is_oa,x_concepts,topics,country_code',
+    select: 'id,type,display_name,issn_l,host_organization,works_count,cited_by_count,summary_stats,relevance_score,is_oa,x_concepts,topics,country_code',
   }, options);
   return (payload.results || [])
     .filter((source) => source?.display_name)
@@ -263,6 +279,7 @@ function sourceStubFromWork(source) {
   return {
     id: openAlexId(source.id),
     openAlexUrl: source.id,
+    type: source.type,
     name: source.display_name,
     issn: source.issn_l || source.issn?.[0] || null,
     hostOrganization: source.host_organization_name || null,
@@ -279,7 +296,7 @@ function sourceStubFromWork(source) {
 
 async function getJournalSourceById(sourceId, options = {}) {
   const payload = await openAlexRequest(`/sources/${openAlexId(sourceId)}`, {
-    select: 'id,display_name,issn_l,host_organization,works_count,cited_by_count,summary_stats,is_oa,x_concepts,topics,country_code',
+    select: 'id,type,display_name,issn_l,host_organization,works_count,cited_by_count,summary_stats,is_oa,x_concepts,topics,country_code',
   }, options);
   return normalizeSource(payload);
 }
@@ -306,6 +323,8 @@ export async function discoverJournalSourcesFromWorks(queries, options = {}) {
     .map((query) => String(query || '').trim())
     .filter(Boolean))]
     .slice(0, 8);
+  const type = options.sourceType || 'journal';
+  const types = workTypes(type);
   const sourceLimit = Math.max(3, Math.min(Number(options.limit) || 25, 50));
   const worksPerQuery = Math.max(10, Math.min(Number(options.worksPerQuery) || 50, 100));
   const recentYears = Math.max(1, Math.min(Number(options.recentYears) || 5, 10));
@@ -319,10 +338,10 @@ export async function discoverJournalSourcesFromWorks(queries, options = {}) {
     try {
       payload = await openAlexRequest('/works', {
         search: query,
-        filter: `type:article,is_retracted:false,from_publication_date:${startYear}-01-01${['zh', 'en'].includes(options.targetLanguage) ? `,language:${options.targetLanguage}` : ''}`,
+        filter: `primary_location.source.type:${type},type:${types.join('|')},is_retracted:false,from_publication_date:${startYear}-01-01${['zh', 'en'].includes(options.targetLanguage) ? `,language:${options.targetLanguage}` : ''}`,
         sort: 'relevance_score:desc',
         per_page: worksPerQuery,
-        select: 'id,primary_location,relevance_score,publication_year,language',
+        select: 'id,type,primary_location,relevance_score,publication_year,language',
       }, options);
     } catch (error) {
       errors.push({ query, stage: 'works', message: error.message });
@@ -333,16 +352,17 @@ export async function discoverJournalSourcesFromWorks(queries, options = {}) {
     works.forEach((work, rank) => {
       if (['zh', 'en'].includes(options.targetLanguage) && work.language !== options.targetLanguage) return;
       const source = work.primary_location?.source;
-      if (!source?.id || !source.display_name || source.type !== 'journal') return;
+      if (!source?.id || !source.display_name || source.type !== type) return;
+      if (work.type && !types.includes(work.type)) return;
       const id = openAlexId(source.id);
       const current = evidence.get(id) || {
         source: sourceStubFromWork(source),
-        paperCount: 0,
+        paperIds: new Set(),
         queryHits: new Set(),
         reciprocalRank: 0,
         bestRelevance: 0,
       };
-      current.paperCount += 1;
+      current.paperIds.add(work.id);
       current.queryHits.add(query);
       current.reciprocalRank += 1 / (rank + 1);
       if (Number.isFinite(work.relevance_score)) {
@@ -355,7 +375,7 @@ export async function discoverJournalSourcesFromWorks(queries, options = {}) {
   const rankedEvidence = [...evidence.values()]
     .sort((left, right) => (
       right.queryHits.size - left.queryHits.size
-      || right.paperCount - left.paperCount
+      || right.paperIds.size - left.paperIds.size
       || right.reciprocalRank - left.reciprocalRank
       || right.bestRelevance - left.bestRelevance
     ))
@@ -373,9 +393,10 @@ export async function discoverJournalSourcesFromWorks(queries, options = {}) {
     )));
     return {
       ...source,
+      type: source.type || type,
       metadataLanguage: options.targetLanguage || 'all',
       relevanceScore: topicalScore,
-      evidencePaperCount: item.paperCount,
+      evidencePaperCount: item.paperIds.size,
       evidenceQueryCount: item.queryHits.size,
       evidenceQueries: [...item.queryHits],
     };
@@ -383,7 +404,7 @@ export async function discoverJournalSourcesFromWorks(queries, options = {}) {
 
   const minWorksCount = Math.max(0, Math.min(Number(options.minWorksCount) || 0, 1_000_000));
   const sources = detailed.filter((source) => (
-    !minWorksCount || !source.worksCount || source.worksCount >= minWorksCount
+    source.type === type && (!minWorksCount || !source.worksCount || source.worksCount >= minWorksCount)
   ));
   return {
     sources,

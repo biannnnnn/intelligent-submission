@@ -65,7 +65,7 @@ function percentile(sorted, ratio) {
   return Math.round(sorted[lower] + (sorted[upper] - sorted[lower]) * (index - lower));
 }
 
-export function compareWithJournalBenchmark(manuscriptScore, referencePapers, acceptancePrediction = null) {
+export function compareWithJournalBenchmark(manuscriptScore, referencePapers, acceptancePrediction = null, type = 'journal') {
   const scores = referencePapers
     .filter((paper) => !paper.modelScore?.verdict?.endsWith('fallback'))
     .map((paper) => paper.modelScore?.score).filter(Number.isFinite).sort((a, b) => a - b);
@@ -91,7 +91,7 @@ export function compareWithJournalBenchmark(manuscriptScore, referencePapers, ac
       ? acceptancePrediction.disclaimer
       : !manuscriptAvailable || !scores.length
         ? '模型评分或有效参考论文不足，不生成质量比较结论；规则降级分不属于论文质量评分。'
-        : `${scores.length < 2 ? '有效参考论文少于两篇，比较置信度低。' : ''}当前结论是稿件分数相对该刊近期相似论文的基线比较，不是期刊真实录用概率。`,
+        : `${scores.length < 2 ? '有效参考论文少于两篇，比较置信度低。' : ''}当前结论是稿件分数相对该${type === 'conference' ? '会议' : '刊'}近期相似论文的基线比较，不是${type === 'conference' ? '会议' : '期刊'}真实录用概率。`,
   };
 }
 

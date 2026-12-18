@@ -3,6 +3,7 @@ import { journals } from '../data/journals.mjs';
 import { resolveCatalogSource, findRecentSimilarPapers } from './scholarly-search.mjs';
 import { enrichDiscoveredJournal } from './journal-discovery.mjs';
 export function languageMatches(journal, target) {
+  if (journal.type === 'conference') return target === 'all' || journal.metadataLanguage === target;
   if (target === 'zh') return journal.language === 'zh';
   if (target === 'en') return journal.language !== 'zh';
   return true;

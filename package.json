@@ -1,11 +1,21 @@
 {
   "name": "journal-match",
   "private": true,
-  "workspaces": ["packages/intelligent-submission"],
-  "engines": { "node": ">=22" },
+  "workspaces": [
+    "packages/intelligent-submission",
+    "packages/intelligent-submission/frontend",
+    "packages/intelligent-submission/server"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "dev": "npm run dev --workspace packages/intelligent-submission",
-    "build": "npm run build --workspace packages/intelligent-submission",
-    "start": "npm start --workspace packages/intelligent-submission"
+    "dev": "npm run dev --workspace intelligent-submission",
+    "dev:frontend": "npm run dev --workspace @zhikan/frontend",
+    "dev:backend": "npm run dev --workspace @zhikan/backend",
+    "build": "npm run build --workspace @zhikan/frontend",
+    "start": "npm start --workspace intelligent-submission",
+    "start:frontend": "npm start --workspace @zhikan/frontend",
+    "start:backend": "npm start --workspace @zhikan/backend"
   }
 }

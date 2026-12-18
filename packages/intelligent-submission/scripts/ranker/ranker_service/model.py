@@ -162,7 +162,7 @@ class TransformersRanker:
         self.base_model = pathlib.Path(model_config.get("base_model_path", "")).resolve()
         self.adapter = pathlib.Path(model_config.get("adapter_path", "")).resolve()
         if not self.base_model.is_dir():
-            raise RankerError("BASE_MODEL_NOT_FOUND", "未找到 Meta-Llama-3-8B 基础模型。")
+            raise RankerError("BASE_MODEL_NOT_FOUND", "未找到评分基座模型。")
         if not (self.adapter / "adapter_config.json").is_file():
             raise RankerError("ADAPTER_NOT_FOUND", "未找到训练完成的 NAIPv2 LoRA adapter。")
 
@@ -173,7 +173,8 @@ class TransformersRanker:
         if self.input_schema not in ("title_abstract_v1", FULLTEXT_INPUT_SCHEMA):
             raise RankerError("INPUT_SCHEMA_UNKNOWN", "不支持的 Ranker 输入协议。")
         self.device = str(model_config.get("device", "cuda:0"))
-        if not torch.cuda.is_available():
+        cpu = self.device == "cpu"
+        if not cpu and not torch.cuda.is_available():
             raise RankerError("CUDA_REQUIRED", "NAIPv2 Ranker 需要 NVIDIA CUDA。")
         device_index = int(self.device.split(":", 1)[1]) if ":" in self.device else 0
 
@@ -183,9 +184,9 @@ class TransformersRanker:
         base = AutoModelForSequenceClassification.from_pretrained(
             self.base_model,
             num_labels=1,
-            device_map={"": device_index},
-            torch_dtype=torch.float16,
-            quantization_config=BitsAndBytesConfig(load_in_8bit=True),
+            device_map={"": "cpu" if cpu else device_index},
+            torch_dtype=torch.float32 if cpu else torch.float16,
+            **({} if cpu else {"quantization_config": BitsAndBytesConfig(load_in_8bit=True)}),
             local_files_only=True,
         )
         base.config.pad_token_id = self.tokenizer.pad_token_id
@@ -195,12 +196,13 @@ class TransformersRanker:
         self.calibration = Calibration(calibration_path)
         self._info = {
             "backend": "transformers",
-            "model": model_config.get("model_name", "meta-llama/Meta-Llama-3-8B"),
+            "model": model_config.get("model_name", self.base_model.name),
             "model_version": model_config.get("model_version", self.base_model.name),
             "adapter_version": model_config.get("adapter_version", "retrained-paper-faithful-seed42"),
             "prompt_version": prompt_version(self.input_schema),
             "input_schema": self.input_schema,
-            "quantization": "bitsandbytes-8bit",
+            "device": self.device,
+            "quantization": None if cpu else "bitsandbytes-8bit",
             "max_length": self.max_length,
             "calibration": {
                 "available": self.calibration.available,
@@ -223,7 +225,7 @@ class TransformersRanker:
                 encoded = self.tokenizer(
                     prompts,
                     max_length=self.max_length,
-                    padding="max_length",
+                    padding="longest" if self.device == "cpu" else "max_length",
                     truncation=True,
                     return_tensors="pt",
                 )

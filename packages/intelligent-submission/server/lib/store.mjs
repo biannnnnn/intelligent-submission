@@ -56,6 +56,7 @@ function update(action) {
 export async function listProjects() {
   return (await readAll()).map((project) => ({
     id: project.id, name: project.name, status: project.status, stage: project.stage,
+    submissionType: project.reviewFlow ? project.reviewFlow.hyperparameters?.submissionType || 'journal' : null,
     favorite: project.reviewFlow?.journals.find(item => item.journal.id === project.favorite)?.journal.name,
     createdAt: project.createdAt, updatedAt: project.updatedAt,
     document: project.document ? { title: project.document.title, filename: project.document.filename, fileType: project.document.fileType } : null,

@@ -19,7 +19,7 @@ export function trackWorkflow(req, res, next) {
   const journals = req.body?.phase === 'score' ? 8 : Math.max(2, Math.min(Number(req.body?.k) || 5, 8));
   // One planning call and one scoring call per journal, plus retrieval overhead.
   const limit = (journals + 1) * 620_000 + 300_000;
-  const timer = setTimeout(() => state.controller.abort(new Error(`当前流程超过 ${Math.ceil(limit / 60_000)} 分钟，已停止。请检查模型服务，或减少候选期刊数后重试。`)), limit);
+  const timer = setTimeout(() => state.controller.abort(new Error(`当前流程超过 ${Math.ceil(limit / 60_000)} 分钟，已停止。请检查模型服务，或减少候选数量后重试。`)), limit);
   res.once('close', () => {
     clearTimeout(timer);
     if (!res.writableEnded) state.controller.abort(new Error('客户端连接已断开，流程已停止。'));

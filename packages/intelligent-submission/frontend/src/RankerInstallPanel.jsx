@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { api } from './api.js';
 
-export function RankerInstallPanel({ modelId, onStatus, onDelete, disabled, onSelect, selected }) {
+export function RankerInstallPanel({ modelId }) {
   const [status, setStatus] = useState(null);
   const [taskAction, setTaskAction] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -28,31 +28,30 @@ export function RankerInstallPanel({ modelId, onStatus, onDelete, disabled, onSe
         if (!stopped) {
           if (!next) throw new Error('服务器未返回该模型的信息，请重试。');
           setStatusError('');
-          setStatus(next); onStatus?.(next);
+          setStatus(next);
         }
       } catch (failure) { if (!stopped) setStatusError(failure.message.includes('投稿接口不存在') ? '模型管理接口尚未加载，请管理员重启选刊服务后重试。' : `无法获取模型状态：${failure.message}`); }
       if (!stopped) timer = setTimeout(poll, 2000);
     };
     poll();
     return () => { stopped = true; clearTimeout(timer); };
-  }, [modelId, onStatus, refresh]);
+  }, [modelId, refresh]);
   const install = async () => {
     setSubmitting(true); setError('');
-    try { const next = await api.installRanker(modelId); setStatus(next); onStatus?.(next); setRefresh(value => value + 1); }
+    try { const next = await api.installRanker(modelId); setStatus(next); setRefresh(value => value + 1); }
     catch (failure) { setError(failure.message); }
     finally { setSubmitting(false); }
   };
   const manageTask = async action => {
     testGeneration.current += 1;
     setTestResult(''); setTaskAction(true); setError('');
-    try { const next = await api[action](modelId); setStatus(next); onStatus?.(next); setRefresh(value => value + 1); return next; }
+    try { const next = await api[action](modelId); setStatus(next); setRefresh(value => value + 1); return next; }
     catch (failure) { setError(failure.message); }
     finally { setTaskAction(false); }
   };
   const deleteModel = async () => {
     if (!window.confirm('确定删除已下载的模型文件吗？删除后需要重新下载才能使用。')) return;
-    const next = await manageTask('deleteRanker');
-    if (next && !next.installed) onDelete?.(modelId);
+    await manageTask('deleteRanker');
   };
   const expectedBytes = Number(status?.downloadGB) * 1e9;
   const progress = status?.phase === 'starting' ? 100 : expectedBytes > 0
@@ -63,12 +62,12 @@ export function RankerInstallPanel({ modelId, onStatus, onDelete, disabled, onSe
     {status && <>
       <p>模型约 {status.downloadGB} GB，首次安装建议预留 {status.diskGB} GB（含推理环境）。需要 {status.requirements}。</p>
       <p role="status" aria-live="polite">{status.message}{status.downloadedBytes > 0 && status.busy ? ` · 已下载 ${(status.downloadedBytes / 1e9).toFixed(2)} GB` : ''}</p>
-      {status.busy && status.phase !== 'removing' && <div className="ranker-download-controls"><div className="ranker-download-meter"><progress max="100" value={progress} aria-label="模型下载进度" aria-valuetext={`约 ${Math.floor(progress)}%`}>{Math.floor(progress)}%</progress><span aria-hidden="true">约 {Math.floor(progress)}%</span></div><div>{status.phase === 'paused' ? <button type="button" className="button button-secondary" onClick={() => manageTask('resumeRanker')} disabled={taskAction || disabled}>继续</button> : <button type="button" className="button button-secondary" onClick={() => manageTask('pauseRanker')} disabled={taskAction || disabled}>暂停</button>}<button type="button" className="button button-secondary" onClick={() => manageTask('cancelRanker')} disabled={taskAction || disabled}>取消</button></div></div>}
-      {status.installed && <div className="ranker-model-actions"><button type="button" className="button button-secondary" onClick={testConnection} disabled={testing || status.busy || taskAction || disabled}>{testing ? '正在测试…' : '测试连通性'}</button><button type="button" className="button button-secondary" onClick={deleteModel} disabled={!status.enabled || status.busy || taskAction || testing || disabled}>删除模型</button>{status.available && onSelect && <button type="button" className="button button-primary" onClick={onSelect} disabled={status.busy || taskAction || disabled}>{selected ? '继续使用此模型' : '使用此模型评分'}</button>}</div>}
+      {status.busy && status.phase !== 'removing' && <div className="ranker-download-controls"><div className="ranker-download-meter"><progress max="100" value={progress} aria-label="模型下载进度" aria-valuetext={`约 ${Math.floor(progress)}%`}>{Math.floor(progress)}%</progress><span aria-hidden="true">约 {Math.floor(progress)}%</span></div><div>{status.phase === 'paused' ? <button type="button" className="button button-secondary" onClick={() => manageTask('resumeRanker')} disabled={taskAction}>继续</button> : <button type="button" className="button button-secondary" onClick={() => manageTask('pauseRanker')} disabled={taskAction}>暂停</button>}<button type="button" className="button button-secondary" onClick={() => manageTask('cancelRanker')} disabled={taskAction}>取消</button></div></div>}
+      {status.installed && <div className="ranker-model-actions"><button type="button" className="button button-secondary" onClick={testConnection} disabled={testing || status.busy || taskAction}>{testing ? '正在测试…' : '测试连通性'}</button><button type="button" className="button button-secondary" onClick={deleteModel} disabled={!status.enabled || status.busy || taskAction || testing}>删除模型</button></div>}
       {testResult && <p role="status">{testResult}</p>}
-      {!status.supported && <p>此设备暂不支持当前 CUDA 推理环境，请使用DeepSeek API。</p>}
+      {!status.supported && <p>此设备暂不支持当前 CUDA 推理环境，请配置服务器上的 0.6B Ranker。</p>}
       {!status.enabled && <p>管理员已关闭本机模型安装。</p>}
-      {!status.available && <button className="button button-secondary" onClick={install} disabled={!status.supported || !status.enabled || status.busy || submitting || disabled}>
+      {!status.available && <button className="button button-secondary" onClick={install} disabled={!status.supported || !status.enabled || status.busy || submitting}>
         {status.busy || submitting ? '正在安装或加载…' : status.installed ? '启用本地模型' : status.phase === 'error' ? '重试下载安装' : '一键下载安装并启用'}
       </button>}
     </>}

@@ -42,7 +42,7 @@ def main():
     from modelscope import snapshot_download
     import torch
     if not torch.cuda.is_available():
-        raise RuntimeError('PyTorch 无法使用 NVIDIA CUDA，请更新显卡驱动后重试，或使用DeepSeek。')
+        raise RuntimeError('PyTorch 无法使用 NVIDIA CUDA，请更新显卡驱动后重试，或连接服务器上的 0.6B Ranker。')
     stop = threading.Event()
     def report_bytes():
         while not stop.wait(3):

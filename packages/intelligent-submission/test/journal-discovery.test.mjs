@@ -299,3 +299,50 @@ test('successful empty discovery is distinct from a failed service request', asy
   assert.equal(result.sources.length, 0);
   assert.deepEqual(result.errors, []);
 });
+
+test('conference discovery keeps source type on detail failure and counts distinct papers', async () => {
+  const result = await discoverJournalSourcesFromWorks(['topic', 'related topic'], {
+    env: OPENALEX_ENV, sourceType: 'conference',
+    fetchImpl: async url => {
+      if (url.pathname !== '/works') return new Response(null, { status: 503 });
+      const filter = url.searchParams.get('filter');
+      assert.ok(filter.includes('primary_location.source.type:conference'));
+      assert.ok(filter.includes('type:conference-paper|article'));
+      return jsonResponse({ results: ['conference', 'journal', 'repository'].map((type, i) => ({
+        id: 'W' + i, type: 'article',
+        primary_location: { source: { id: 'S' + i, type, display_name: 'IEEE Access' } },
+      })) });
+    },
+  });
+  assert.equal(result.sources.length, 1);
+  const conference = enrichDiscoveredJournal(result.sources[0]);
+  assert.equal(conference.type, 'conference');
+  assert.equal(conference.openAlex.evidencePaperCount, 1);
+  assert.equal(conference.openAlex.evidenceQueryCount, 2);
+  assert.equal(conference.impactFactor, null);
+  assert.equal(conference.languageEvidence.basis, 'metadata');
+});
+
+test('conference references exclude other venues, unrelated work types and mismatched languages', async () => {
+  const result = await findRecentSimilarPapers({ type: 'conference' }, ['topic'], {
+    env: OPENALEX_ENV, source: { id: 'S10' }, targetLanguage: 'en', limit: 8,
+    fetchImpl: async url => {
+      const filter = url.searchParams.get('filter');
+      assert.ok(filter.includes('primary_location.source.id:S10'));
+      assert.ok(filter.includes('type:conference-paper|article'));
+      assert.ok(filter.includes('language:en'));
+      return jsonResponse({ results: [
+        ['S10', 'conference', 'conference-paper', 'en'],
+        ['S10', 'conference', 'article', 'en'],
+        ['S11', 'conference', 'conference-paper', 'en'],
+        ['S10', 'conference', 'book', 'en'],
+        ['S10', 'journal', 'article', 'en'],
+        ['S10', 'conference', 'conference-paper', 'zh'],
+      ].map(([id, venue, type, language], i) => ({
+        id: 'W' + i, display_name: 'Test ' + i, publication_year: 2026, type, language,
+        primary_location: { source: { id: 'https://openalex.org/' + id, type: venue } },
+      })) });
+    },
+  });
+  assert.deepEqual(result.items.map(item => item.id), ['W0', 'W1']);
+});

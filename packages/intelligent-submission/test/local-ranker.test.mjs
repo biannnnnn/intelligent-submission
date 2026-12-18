@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { LocalRankerManager, LOCAL_RANKERS, runCommand } from '../server/lib/local-ranker.mjs';
-import { DEFAULT_SCORING_MODEL, DEFAULT_RANKER_MODEL, normalizeScoringModel } from '../server/lib/scoring-models.mjs';
+import { scoringModel } from '../shared/scoring-model.mjs';
 
 const markInstalled = async (root, id) => {
   const model = LOCAL_RANKERS[id];
@@ -12,10 +12,9 @@ const markInstalled = async (root, id) => {
   await writeFile(path.join(root, id, 'installed.json'), JSON.stringify({ revision: model.revision, baseRevision: model.baseRevision, manifest: model.manifest }));
 };
 
-test('API is the default scorer without changing legacy ranker routing', () => {
-  assert.equal(DEFAULT_SCORING_MODEL, 'deepseek');
-  assert.equal(normalizeScoringModel(), 'deepseek');
-  assert.equal(DEFAULT_RANKER_MODEL, 'ranker-8b');
+test('the only installable scorer is the trained Qwen3 0.6B Ranker', () => {
+  assert.deepEqual(Object.keys(LOCAL_RANKERS), [scoringModel.id]);
+  assert.equal(LOCAL_RANKERS[scoringModel.id].base, 'Qwen/Qwen3-0.6B');
 });
 
 test('installation is single-flight, persistent, versioned and exposes no service credentials', async () => {
@@ -31,7 +30,7 @@ test('installation is single-flight, persistent, versioned and exposes no servic
     await assert.rejects(manager.install('../arbitrary'), /不支持/);
     await manager.install('ranker-0.6b');
     await manager.install('ranker-0.6b');
-    await assert.rejects(manager.install('ranker-3b'), /另一个/);
+    await assert.rejects(manager.install('ranker-3b'), /不支持/);
     release(); await manager.job;
     assert.equal(installs, 1);
     const status = await manager.status('ranker-0.6b');
@@ -51,12 +50,12 @@ test('failed installation releases its lock and retries without marking incomple
   manager.setup = async () => { throw new Error('download interrupted'); };
   manager.launch = async () => {};
   try {
-    await manager.install('ranker-3b'); await manager.job;
-    assert.equal((await manager.status('ranker-3b')).phase, 'error');
-    assert.equal(await manager.installed('ranker-3b'), false);
+    await manager.install('ranker-0.6b'); await manager.job;
+    assert.equal((await manager.status('ranker-0.6b')).phase, 'error');
+    assert.equal(await manager.installed('ranker-0.6b'), false);
     manager.setup = id => markInstalled(root, id);
-    await manager.install('ranker-3b'); await manager.job;
-    assert.equal(await manager.installed('ranker-3b'), true);
+    await manager.install('ranker-0.6b'); await manager.job;
+    assert.equal(await manager.installed('ranker-0.6b'), true);
     const release = await manager.lock(); await release();
   } finally { manager.close(); await rm(root, { recursive: true, force: true }); }
 });

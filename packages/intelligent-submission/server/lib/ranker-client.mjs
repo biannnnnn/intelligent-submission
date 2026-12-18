@@ -1,34 +1,34 @@
 import { localRankers } from './local-ranker.mjs';
 import { workflowSignal } from './workflow-progress.mjs';
 import crypto from 'node:crypto';
-import { DEFAULT_RANKER_MODEL, scoringModelDefinition } from './scoring-models.mjs';
+import { scoringModel } from '../../shared/scoring-model.mjs';
 
-const DEFAULT_BASE_URL = 'http://127.0.0.1:8788';
 const DEFAULT_TIMEOUT_MS = 300_000;
+export const remoteRankersOnly = (env = process.env) => env.RANKER_REMOTE_ONLY === '1';
 
-function serviceConfig(env = process.env, modelId = DEFAULT_RANKER_MODEL) {
-  const definition = scoringModelDefinition(modelId);
-  if (!definition || definition.kind !== 'ranker') {
-    throw new Error(`不支持的 Ranker 评分模型：${modelId}。`);
-  }
-  const legacyUrl = definition.id === DEFAULT_RANKER_MODEL ? env.RANKER_SERVICE_URL : '';
-  const configuredUrl = env[definition.urlEnv] || legacyUrl;
+function serviceConfig(env = process.env) {
   return {
-    modelId: definition.id,
-    label: definition.label,
-    baseUrl: String(configuredUrl || (definition.id === DEFAULT_RANKER_MODEL ? DEFAULT_BASE_URL : '')).replace(/\/+$/, ''),
-    apiKey: String(env[`${definition.urlEnv.replace('_URL', '')}_API_KEY`] || env.RANKER_SERVICE_API_KEY || env.ONESCIENCE_RANKER_API_KEY || ''),
+    baseUrl: String(env.RANKER_06B_SERVICE_URL || '').trim().replace(/\/+$/, ''),
+    apiKey: String(env.RANKER_06B_SERVICE_API_KEY || env.RANKER_SERVICE_API_KEY || env.ONESCIENCE_RANKER_API_KEY || ''),
   };
 }
 
+function verifyRanker(info) {
+  if (info?.backend !== 'transformers' || info.model !== 'Qwen/Qwen3-0.6B' || !info.adapter_version) {
+    throw new Error('未检测到训练好的 Qwen3 0.6B Ranker，请检查评分服务配置。');
+  }
+}
+
 async function serviceRequest(pathname, options = {}) {
-  const config = { ...serviceConfig(options.env, options.modelId), ...(!options.env ? localRankers.connection(options.modelId || DEFAULT_RANKER_MODEL) : undefined) };
-  if (!config.baseUrl) throw new Error(`${config.label} 尚未配置 ${scoringModelDefinition(config.modelId).urlEnv}。`);
+  const local = !options.env && !remoteRankersOnly() && localRankers.connection(scoringModel.id);
+  const config = local || serviceConfig(options.env);
+  if (!config.baseUrl) throw new Error('请配置 RANKER_06B_SERVICE_URL 或启用本地 0.6B Ranker。');
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs || DEFAULT_TIMEOUT_MS);
   try {
     const response = await (options.fetchImpl || fetch)(`${config.baseUrl}${pathname}`, {
       method: options.method || 'GET',
+      redirect: 'error',
       headers: {
         ...(options.body ? { 'Content-Type': 'application/json' } : {}),
         ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
@@ -54,48 +54,26 @@ async function serviceRequest(pathname, options = {}) {
 }
 
 export async function getRankerServiceStatus(options = {}) {
-  const definition = scoringModelDefinition(options.modelId || DEFAULT_RANKER_MODEL);
+  const probe = { ...options, timeoutMs: options.timeoutMs || (remoteRankersOnly(options.env) ? 6000 : 3000) };
+  if (!options.env && !remoteRankersOnly() && await localRankers.installed(scoringModel.id) && !localRankers.connection(scoringModel.id)) {
+    return { ...scoringModel, available: false, error: '本地模型已下载，请点击启用。' };
+  }
+  let health;
   try {
-    if (!options.env && await localRankers.installed(definition.id) && !localRankers.connection(definition.id)) {
-      return { id: definition.id, label: definition.label, kind: 'ranker', available: false, error: '本地模型已下载，请点击启用。' };
-    }
-    const health = await serviceRequest('/health', { ...options, timeoutMs: options.timeoutMs || 3_000 });
-    let models;
-    try {
-      models = await serviceRequest('/v1/models', { ...options, timeoutMs: options.timeoutMs || 3_000 });
-    } catch (error) {
-      return {
-        available: false,
-        healthAvailable: true,
-        authenticated: false,
-        backend: health.backend,
-        capabilities: health.capabilities || [],
-        error: error.status === 401
-          ? 'Ranker Service 已在线，但主站缺少或使用了无效的访问密钥。'
-          : error.message,
-      };
-    }
+    health = await serviceRequest('/health', probe);
+    const models = await serviceRequest('/v1/models', probe);
+    const backend = models.active || health.backend;
+    verifyRanker(backend);
+    const capabilities = models.capabilities || health.capabilities || [];
+    if (!capabilities.includes('paper_score_batch')) throw new Error('0.6B Ranker 尚未提供批量评分接口。');
     return {
-      available: true,
-      id: definition.id,
-      label: definition.label,
-      kind: 'ranker',
-      healthAvailable: true,
-      authenticated: true,
-      status: health.status,
-      backend: models.active || health.backend,
-      capabilities: models.capabilities || health.capabilities || [],
+      ...scoringModel, available: true, healthAvailable: true, authenticated: true,
+      status: health.status, backend, capabilities,
     };
   } catch (error) {
     return {
-      available: false,
-      id: definition?.id || options.modelId,
-      label: definition?.label || options.modelId,
-      kind: 'ranker',
-      healthAvailable: false,
-      authenticated: false,
-      error: error.message,
-      capabilities: [],
+      ...scoringModel, available: false, healthAvailable: Boolean(health), authenticated: false, capabilities: [],
+      error: error.status === 401 ? '0.6B Ranker 访问密钥无效，请检查后端配置。' : error.message,
     };
   }
 }
@@ -119,7 +97,7 @@ function scorePaperPayload(paper) {
 }
 
 export async function scorePapersWithRanker(papers, options = {}) {
-  if (!options.env && await localRankers.installed(options.modelId || DEFAULT_RANKER_MODEL)) await localRankers.start(options.modelId || DEFAULT_RANKER_MODEL);
+  if (!options.env && !remoteRankersOnly() && await localRankers.installed(scoringModel.id)) await localRankers.start(scoringModel.id);
   const payload = await serviceRequest('/v1/paper-scores', {
     ...options,
     method: 'POST',
@@ -128,6 +106,7 @@ export async function scorePapersWithRanker(papers, options = {}) {
       papers: papers.map(scorePaperPayload),
     },
   });
+  verifyRanker(payload.model_trace);
   return {
     scores: payload.scores,
     modelTrace: payload.model_trace,

@@ -18,7 +18,7 @@ test('installed models route scoring to the local authenticated service, overrid
       modelId:'ranker-0.6b', fetchImpl:async (url, options) => {
         assert.equal(url,connection.baseUrl+'/v1/paper-scores');
         assert.equal(options.headers.Authorization,'Bearer '+connection.apiKey);
-        return new Response(JSON.stringify({scores:[],model_trace:{}}),{status:200});
+        return new Response(JSON.stringify({scores:[],model_trace:{backend:'transformers',model:'Qwen/Qwen3-0.6B',adapter_version:'trained'}}),{status:200});
       },
     });
     assert.equal(starts,1);

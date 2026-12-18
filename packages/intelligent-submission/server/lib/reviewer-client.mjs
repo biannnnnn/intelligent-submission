@@ -258,32 +258,3 @@ export function scoreStructuredReview(review) {
     modelTrace: review?.model_trace || null,
   };
 }
-
-export function fallbackManuscriptScore(project, journal) {
-  const readiness = Number(project.analysis?.overall) || 50;
-  const match = Number(journal.matchScore) || 50;
-  return {
-    score: Math.round(readiness * 0.65 + match * 0.35),
-    verdict: 'rule_fallback',
-    confidence: 0,
-    rationale: '本地小模型不可用，当前仅融合稿件规则准备度与期刊主题适配分。',
-    strengths: project.analysis?.strengths?.slice(0, 3) || [],
-    risks: project.analysis?.issues?.slice(0, 4).map((item) => item.title) || [],
-    modelTrace: null,
-  };
-}
-
-export function fallbackReferenceScore(paper) {
-  const abstractCoverage = Math.min(String(paper.abstract || '').length / 12, 35);
-  const retrieval = Number.isFinite(paper.retrievalScore) ? paper.retrievalScore * 0.45 : 25;
-  const recency = Math.max(0, 20 - (new Date().getUTCFullYear() - Number(paper.year || 0)) * 4);
-  return {
-    score: Math.max(0, Math.min(100, Math.round(20 + abstractCoverage + retrieval + recency))),
-    verdict: 'retrieval_fallback',
-    confidence: 0,
-    rationale: '本地小模型不可用，此分数只表示检索相关性与元数据完整度，不代表论文质量。',
-    strengths: [],
-    risks: ['尚未经过训练好的本地小模型评分'],
-    modelTrace: null,
-  };
-}

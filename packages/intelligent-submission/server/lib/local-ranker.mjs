@@ -200,8 +200,8 @@ export class LocalRankerManager {
   }
   async setup(id) {
     const model = this.model(id);
-    if (!['linux', 'win32'].includes(process.platform) || process.arch !== 'x64') throw new Error('当前本地 Ranker 需要 Linux/Windows 和 NVIDIA CUDA，请使用DeepSeek API。');
-    await runCommand('nvidia-smi', ['--query-gpu=name', '--format=csv,noheader']).catch(() => { throw new Error('未检测到可用的 NVIDIA 驱动，请安装驱动后重试，或使用DeepSeek。'); });
+    if (!['linux', 'win32'].includes(process.platform) || process.arch !== 'x64') throw new Error('当前本地 Ranker 需要 Linux/Windows 和 NVIDIA CUDA，请连接服务器上的 0.6B Ranker。');
+    await runCommand('nvidia-smi', ['--query-gpu=name', '--format=csv,noheader']).catch(() => { throw new Error('未检测到可用的 NVIDIA 驱动，请安装驱动后重试，或连接服务器上的 0.6B Ranker。'); });
     const disk = await statfs(this.root);
     const cachedBytes = await directoryBytes(path.join(this.root, id)) + await directoryBytes(path.join(this.root, 'venv'));
     if (disk.bavail * disk.bsize < Math.max(2e9, model.diskGB * 1e9 - cachedBytes)) throw new Error(`可用磁盘空间不足，首次安装建议至少 ${model.diskGB} GB。`);

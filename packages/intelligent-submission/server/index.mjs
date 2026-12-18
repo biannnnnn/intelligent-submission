@@ -1,3 +1,4 @@
+import { submissionLabels, venueLabel } from '../shared/submission-type.mjs';
 import { rankJournalCandidates } from './lib/workflow.mjs';
 import { localRankers, LOCAL_RANKERS } from './lib/local-ranker.mjs';
 import { addKnowledgeDocument, listKnowledge, getKnowledgeDocument, getKnowledgeOriginal, editKnowledgeDocument, deleteKnowledgeDocument } from './lib/knowledge.mjs';
@@ -13,9 +14,7 @@ import {
   getDeepSeekStatus,
 } from './lib/deepseek.mjs';
 import { getOpenAlexStatus } from './lib/scholarly-search.mjs';
-import { getRankerServiceStatus } from './lib/ranker-client.mjs';
-import { getDeepSeekScorerStatus } from './lib/deepseek-scorer.mjs';
-import { SCORING_MODELS } from './lib/scoring-models.mjs';
+import { getRankerServiceStatus, remoteRankersOnly } from './lib/ranker-client.mjs';
 import { enrichJournalMetrics, workflowKeywords } from './lib/review-flow.mjs';
 import { runSubmission } from './lib/submission.mjs';
 import { journalCatalog, journals } from './data/journals.mjs';
@@ -86,22 +85,19 @@ app.get('/api/health', async (_request, response) => {
 });
 
 app.get('/api/model/status', async (_request, response) => {
-  const rankerStatuses = await Promise.all(
-    SCORING_MODELS.filter((model) => model.kind === 'ranker')
-      .map((model) => getRankerServiceStatus({ modelId: model.id })),
-  );
-  const deepSeekScorer = getDeepSeekScorerStatus();
+  const ranker = await getRankerServiceStatus();
   response.json({
     llm: getDeepSeekStatus(),
     scholarlySearch: getOpenAlexStatus(),
-    ranker: rankerStatuses[0],
-    scoringModels: [...rankerStatuses, {
-      ...deepSeekScorer,
-      id: 'deepseek',
-      label: 'DeepSeek',
-      kind: 'deepseek',
-    }],
+    ranker,
+    remoteRankersOnly: remoteRankersOnly(),
+    scoringModels: [ranker],
   });
+});
+
+app.use('/api/rankers/local', (_request, response, next) => {
+  if (remoteRankersOnly()) return response.status(409).json({ error: '已使用服务器评分，无需管理本地模型。' });
+  next();
 });
 
 app.get('/api/rankers/local', async (_request, response, next) => {
@@ -286,6 +282,15 @@ app.post('/api/projects/:id/review-flow', trackWorkflow, async (request, respons
     const project = await getProject(request.params.id);
     if (!project) return response.status(404).json({ error: '未找到该投稿项目。' });
     const resume = ['retrieve', 'score'].includes(request.body.phase);
+    const savedType = project.reviewFlow?.hyperparameters?.submissionType || 'journal';
+    const { submissionType = resume ? savedType : 'journal' } = request.body;
+    if (typeof submissionType !== 'string' || !Object.hasOwn(submissionLabels, submissionType)) {
+      return response.status(422).json({ error: '请选择期刊投稿、会议投稿或期刊和会议均可。' });
+    }
+    if (resume && submissionType !== savedType) return response.status(409).json({ error: '投稿类型已更改，请重新检索候选。' });
+    if (request.body.scoringModel === 'catalog' && submissionType !== 'journal') {
+      return response.status(422).json({ error: '本地目录仅支持期刊投稿，检索会议请使用 OpenAlex。' });
+    }
     if (!resume) {
       const targetLanguage = request.body.targetLanguage ?? projectTargetLanguage(project);
       if (!validTargetLanguage(targetLanguage)) return response.status(422).json({ error: '目标投稿语言必须为中文、英文或不限。' });
@@ -306,7 +311,7 @@ app.post('/api/projects/:id/review-flow', trackWorkflow, async (request, respons
         .slice(0, journalCount);
       const reviewFlow = {
         generatedAt: new Date().toISOString(),
-        hyperparameters: { k: journalCount, scoringModel: 'catalog', targetLanguage },
+        hyperparameters: { k: journalCount, scoringModel: 'catalog', targetLanguage, submissionType },
         scoring: { model: 'catalog', label: '本地目录' },
         keywords,
         journals: candidates.map(item => ({ journal: enrichJournalMetrics(item) })),
@@ -320,14 +325,14 @@ app.post('/api/projects/:id/review-flow', trackWorkflow, async (request, respons
         status: candidates.length ? '已完成本地选刊' : '暂无匹配期刊',
       }));
     }
-    const reviewFlow = await runSubmission(project, request.body, keywords);
+    const reviewFlow = await runSubmission(project, { ...request.body, submissionType }, keywords);
     const stage = request.body.phase === 'discover' ? 2 : request.body.phase === 'retrieve' ? 3 : 4;
     response.json(await patchProject(project.id, {
       reviewFlow,
       ...(!resume && { profile: project.profile }),
       favorite: reviewFlow.journals.some(item => item.journal.id === project.favorite) ? project.favorite : null,
       stage,
-      status: stage === 2 ? '已选出候选期刊' : stage === 3 ? '已检索近期论文' : '已完成同刊比较',
+      status: stage === 2 ? `已选出候选${venueLabel(submissionType)}` : stage === 3 ? '已检索近期论文' : submissionType === 'journal' ? '已完成同刊比较' : '已完成相似论文比较',
     }));
   } catch (error) {
     next(error);

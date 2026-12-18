@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createWorkspaceStore } from '../src/workspace-store.js';
+import { createWorkspaceStore } from '../frontend/src/workspace-store.js';
 const storage = () => {
   const data = new Map();
   return { getItem: (key) => data.get(key), setItem: (key, value) => data.set(key, value), removeItem: (key) => data.delete(key) };

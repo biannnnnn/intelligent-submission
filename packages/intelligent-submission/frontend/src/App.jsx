@@ -1,3 +1,4 @@
+import { submissionLabels } from '../../shared/submission-type.mjs';
 import { useEffect, useRef, useState } from 'react';
 import {
   Check, ChevronDown, ChevronRight, CircleHelp, FileText,
@@ -9,27 +10,25 @@ import { RankerModelDialog } from './RankerModelDialog.jsx';
 import { Workflow, StageBar } from './Workflow.jsx';
 import { api } from './api.js';
 import { useWorkspaceState, resetUploadDraft } from './workspace-state.js';
-import { projectTargetLanguage } from '../shared/submission-language.mjs';
+import { projectTargetLanguage } from '../../shared/submission-language.mjs';
 
-function initialSettings(project, preferredModel) {
+function initialSettings(project) {
   const saved = project?.reviewFlow?.hyperparameters;
   return {
-    k: 5, n: 3, recentYears: 3, useAI: true,
+    k: 5, n: 3, recentYears: 3, useAI: true, submissionType: 'journal',
     ...saved,
     targetLanguage: saved?.targetLanguage || (project ? projectTargetLanguage(project) : 'all'),
-    scoringModel: saved?.scoringModel && saved.scoringModel !== 'catalog' ? saved.scoringModel : preferredModel,
     keywords: project?.profile.keywords?.join('，') || '',
     researchField: project?.profile.researchField || '',
     accessPreference: project?.profile.accessPreference || '不限',
   };
 }
-const nav = [['match', Compass, '智能选刊'], ['library', Library, '论文库'], ['history', History, '历史记录']];
+const nav = [['match', Compass, '智能投稿'], ['library', Library, '论文库'], ['history', History, '历史记录']];
 
 export default function App() {
   const [view, setView] = useWorkspaceState('view', 'match');
   const [project, setProject] = useWorkspaceState('project', null);
-  const [preferredModel, setPreferredModel] = useWorkspaceState('preferredModel', 'deepseek');
-  const [settings, setSettings] = useWorkspaceState('parameters.' + (project?.id || 'upload'), initialSettings(project, preferredModel));
+  const [settings, setSettings] = useWorkspaceState('parameters.' + (project?.id || 'upload'), initialSettings(project));
   const [projects, setProjects] = useState([]);
   const [status, setStatus] = useState(null);
   const [busy, setBusy] = useState('');
@@ -39,6 +38,13 @@ export default function App() {
 
   const refresh = () => api.modelStatus().then(setStatus).catch(e => setError(e.message));
   useEffect(() => { refresh(); }, []);
+  useEffect(() => {
+    if (!status?.remoteRankersOnly || status.ranker?.available) return;
+    const timer = setInterval(() => {
+      if (!document.hidden && !busy) refresh();
+    }, 20000);
+    return () => clearInterval(timer);
+  }, [status, busy]);
   useEffect(() => {
     if (view === 'history') api.listProjects().then(setProjects).catch(e => setError(e.message));
   }, [view]);
@@ -112,26 +118,24 @@ export default function App() {
       {error && <div className="error-banner" role="alert">{error}<button onClick={() => setError('')} aria-label="关闭提示"><X size={18}/></button></div>}
       {view === 'match' && !project && <Upload busy={busy} status={status} analyze={analyze} onError={setError}/>}
       {view === 'history' && <section className="page">
-        <div className="line"><h2>历史记录</h2><button className="button button-primary" onClick={newPaper} disabled={!!busy}><Plus size={17}/>新建选刊</button></div>
+        <div className="line"><h2>历史记录</h2><button className="button button-primary" onClick={newPaper} disabled={!!busy}><Plus size={17}/>新建投稿</button></div>
         {projects.map(item => <button className="history surface-card" key={item.id} onClick={() => open(item)} disabled={!!busy}>
-          <FileText/><div><strong>{item.name}</strong><p>{new Date(item.updatedAt).toLocaleString('zh-CN')} · {item.status}</p>
+          <FileText/><div><strong>{item.name}</strong><p>{new Date(item.updatedAt).toLocaleString('zh-CN')} · {item.submissionType && submissionLabels[item.submissionType] + ' · '}{item.status}</p>
           {item.favorite && <span><Bookmark size={14}/>{item.favorite}</span>}</div><ChevronRight/>
         </button>)}
-        {!projects.length && <p className="empty">暂无选刊记录。上传论文后，可在这里继续查看结果。</p>}
+        {!projects.length && <p className="empty">暂无投稿记录。上传论文后，可在这里继续查看结果。</p>}
       </section>}
       {view === 'library' && <div className="page"><KnowledgeLibrary/></div>}
       {view === 'match' && project && <section className="page flow-page">
         <div className="line project-meta">
           <span><FileText size={16}/> {project.document.filename} · {project.status}</span>
-          <button className="link" onClick={newPaper} disabled={!!busy}><Plus size={17}/>新建选刊</button>
+          <button className="link" onClick={newPaper} disabled={!!busy}><Plus size={17}/>新建投稿</button>
         </div>
         <h1 className="paper-title">{project.name}</h1>
         <Workflow key={project.id} {...preferences} project={project} progress={progress} runAction={runAction} clearError={() => setError('')}/>
       </section>}
     </main>
-    {modal === 'ranker' && <RankerModelDialog selected={settings.scoringModel} onClose={() => { setModal(''); refresh(); }}
-      onDelete={id => { if (id === preferredModel) setPreferredModel('deepseek'); if (id === settings.scoringModel) setSettings({ ...settings, scoringModel: 'deepseek' }); }}
-      onSelect={id => { if (!project) setPreferredModel(id); setSettings({ ...settings, scoringModel: id }); setModal(''); refresh(); }}/>}
+    {modal === 'ranker' && <RankerModelDialog status={status} refresh={refresh} onClose={() => { setModal(''); refresh(); }}/>}
     {['settings', 'help'].includes(modal) && <InfoDialog mode={modal} status={status} onClose={() => setModal('')} onModels={() => setModal('ranker')}/>}
   </>;
 }
@@ -180,8 +184,8 @@ function Upload({ analyze, onError, busy, status }) {
 
   return <section className="home">
     <div className="sky" aria-hidden="true"/>
-    <div className="intro"><h1>为你的论文找到<span>合适的期刊</span></h1>
-      <p>发现候选期刊，检索近期相似论文，逐刊对比稿件评分</p>
+    <div className="intro"><h1>找到适合论文的<span>期刊或会议</span></h1>
+      <p>筛选投稿目标，检索近期相似论文，分组对比稿件评分</p>
     </div>
     <form className="desk" onSubmit={submit}>
       <div className="tabs line">
@@ -233,17 +237,21 @@ function InfoDialog({ mode, status, onClose, onModels }) {
   return <dialog ref={ref} className="info" onCancel={onClose} aria-labelledby="dialog-title">
     <div className="line"><h2 id="dialog-title">{mode === 'help' ? '使用指南' : '服务设置'}</h2><button className="icon" aria-label="关闭" onClick={onClose}><X size={18}/></button></div>
     {mode === 'help' ? <>
-      <h3>01　解析与确认</h3><p>选择可提取文字的文件、粘贴摘要或打开示例论文。确认关键词、目标语言、期刊及论文数量、年份与评分模型。</p>
-      <h3>02　选刊、检索和评分</h3><p>可运行完整流程，也可以先检索期刊，再逐刊检索近期相似论文，最后用同一批标题和摘要评分。本地目录仅供初筛，不生成同刊基线。</p>
-      <h3>03　确定投稿顺序</h3><p>查看期刊范围、命中词和对比依据，标记首选期刊。也可直接进入第五步，粘贴评审意见生成修改建议。匹配分不代表录用概率，投稿前请核对期刊官网。</p>
+      <h3>01　解析与确认</h3><p>选择可提取文字的文件、粘贴摘要或打开示例论文。确认投稿类型、关键词、目标语言、候选及论文数量、年份。评分固定使用训练好的 0.6B Ranker。</p>
+      <h3>02　筛选、检索和评分</h3><p>可运行完整流程，也可以先选择期刊、会议或两者均可，再按来源检索近期相似论文，最后用同一批标题和摘要评分。本地目录仅供初筛，不生成同刊基线。</p>
+      <h3>03　确定投稿顺序</h3><p>查看征稿范围、命中词和对比依据，标记首选期刊或会议。也可直接进入第五步，粘贴评审意见生成修改建议。匹配分不代表录用概率，投稿前请核对官网信息。</p>
       <p>上传的原件与解析文本会保存到本机论文库。删除库中论文会保留历史报告。请使用同一浏览器访问，清除网站数据将丢失工作区访问凭据。</p>
     </> : <>
-      <p>检索候选期刊与相似论文需要 OpenAlex。逐刊评分可选 DeepSeek 或 Ranker。</p>
+      <p>检索期刊、会议与相似论文需要 OpenAlex。分组评分固定使用训练好的 Qwen3 0.6B Ranker。</p>
       <h3>OpenAlex · {status?.scholarlySearch.configured ? '已配置' : '待配置'}</h3>
       <p>在 packages/intelligent-submission/.env 中填写 OPENALEX_API_KEY。</p>
       <h3>DeepSeek · {status?.llm.configured ? status.llm.model : '待配置'}</h3>
-      <p>在同一文件填写 DEEPSEEK_API_KEY，重启服务生效。也可以使用 Ranker 进行同刊评分。</p>
-      <button className="button button-secondary" onClick={onModels}>管理本地 Ranker 模型</button>
+      <p>在同一文件填写 DEEPSEEK_API_KEY，重启后端生效。DeepSeek 仅用于论文解析、语义画像、检索规划和评审回复。</p>
+      {status?.remoteRankersOnly && <>
+        <h3>服务器 Ranker</h3>
+        <p>由服务器处理标题和摘要，无需本机下载。请保持投稿后端与评分服务器之间的私网连接。</p>
+      </>}
+      <button className="button button-secondary" onClick={onModels} disabled={!status}>{status?.remoteRankersOnly ? '查看 0.6B 连接状态' : '管理本地 Ranker 模型'}</button>
       <h3>本地目录 <Check size={17}/> 可用</h3><p>可在第一步使用 71 本期刊的本地目录初筛，仅提供范围匹配建议。</p>
     </>}
   </dialog>;
